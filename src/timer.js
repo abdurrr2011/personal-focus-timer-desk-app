@@ -23,8 +23,8 @@ function sessionsUntilLongBreak(settings = DEFAULT_SETTINGS) {
 }
 
 function durationFor(mode, settings = DEFAULT_SETTINGS) {
-  const key = ({ focus: 'focusMinutes', shortBreak: 'shortBreakMinutes', longBreak: 'longBreakMinutes' })[mode];
-  if (!key) throw new RangeError(`Unknown timer mode: ${mode}`);
+  if (!MODES.includes(mode)) throw new RangeError(`Unknown timer mode: ${mode}`);
+  const key = `${mode}Minutes`;
   const raw = Number(settings[key]);
   const minutes = Number.isFinite(raw) ? Math.min(MINUTES_MAX, Math.max(MINUTES_MIN, Math.round(raw))) : DEFAULT_SETTINGS[key];
   return minutes * 60_000;
@@ -101,19 +101,27 @@ function finishSession(state, settings = DEFAULT_SETTINGS) {
 
 function restoreTimerState(saved, settings = DEFAULT_SETTINGS, now = Date.now()) {
   if (!saved || !MODES.includes(saved.mode) || !['idle', 'running', 'paused'].includes(saved.status)) return createTimerState(settings);
-  const cycleLength = sessionsUntilLongBreak(settings);
-  const validCount = (value) => Number.isInteger(value) && value >= 0 ? value : 0;
-  let state = {
+  const duration = durationFor(saved.mode, settings);
+  const validRemaining = Number.isFinite(saved.remainingMs) && saved.remainingMs >= 0;
+  const validDeadline = Number.isFinite(saved.deadlineAt) && saved.deadlineAt > 0;
+  const status = saved.status === 'running' && !validDeadline
+    ? validRemaining && saved.remainingMs > 0 ? 'paused' : 'idle'
+    : saved.status === 'paused' && !validRemaining ? 'idle' : saved.status;
+  const validCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  return {
     mode: saved.mode,
-    status: saved.status,
-    remainingMs: Math.max(0, Math.min(durationFor(saved.mode, settings), Number(saved.remainingMs) || 0)),
-    deadlineAt: Number.isFinite(saved.deadlineAt) ? saved.deadlineAt : null,
+    status,
+    remainingMs: status === 'idle' || !validRemaining ? duration : Math.min(duration, saved.remainingMs),
+    deadlineAt: status === 'running' ? Math.min(saved.deadlineAt, now + duration) : null,
     completedSessions: validCount(saved.completedSessions),
-    focusInCycle: validCount(saved.focusInCycle) % cycleLength,
+    focusInCycle: validCount(saved.focusInCycle) % sessionsUntilLongBreak(settings),
   };
-  if (state.status === 'running' && state.deadlineAt === null) state = { ...state, status: 'paused' };
-  if (state.status === 'running' && state.deadlineAt <= now) state = finishSession(state, settings);
-  return state;
+}
+
+function completionTime(state, now) {
+  if (state.status === 'running' && state.deadlineAt <= now) return state.deadlineAt;
+  if (state.status === 'paused' && state.remainingMs === 0) return now;
+  return null;
 }
 
 module.exports = {
@@ -129,4 +137,5 @@ module.exports = {
   selectMode,
   finishSession,
   restoreTimerState,
+  completionTime,
 };

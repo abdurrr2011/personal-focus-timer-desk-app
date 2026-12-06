@@ -10,11 +10,13 @@ const {
   remainingMs,
   finishSession,
   durationFor,
+  restoreTimerState,
+  completionTime,
 } = require('../src/timer');
 
 const settings = { ...DEFAULT_SETTINGS };
 
- test('a new tracker starts idle with the configured focus duration', () => {
+test('a new tracker starts idle with the configured focus duration', () => {
   const state = createTimerState(settings);
   assert.equal(state.mode, 'focus');
   assert.equal(state.status, 'idle');
@@ -112,4 +114,23 @@ test('resuming a legacy paused-at-zero timer finalizes it instead of restarting 
   assert.equal(completed.mode, 'shortBreak');
   assert.equal(completed.completedSessions, 1);
   assert.equal(completed.remainingMs, durationFor('shortBreak', settings));
+});
+
+test('a restored elapsed timer keeps its original completion timestamp until it is saved', () => {
+  const start = Date.UTC(2026, 9, 31, 23, 45);
+  const running = startTimer(createTimerState(settings), start, settings);
+  const restored = restoreTimerState(running, settings, running.deadlineAt + 60_000);
+  assert.equal(completionTime(restored, running.deadlineAt + 60_000), running.deadlineAt);
+  assert.equal(completionTime(finishSession(restored, settings), running.deadlineAt + 60_000), null);
+});
+
+test('legacy paused-at-zero is due immediately and a malformed paused duration starts fresh', () => {
+  const now = Date.UTC(2026, 10, 1);
+  const expires = restoreTimerState({ mode: 'shortBreak', status: 'paused', remainingMs: 0 }, settings, now);
+  assert.equal(completionTime(expires, now), now);
+
+  const fallback = restoreTimerState({ mode: 'shortBreak', status: 'paused' }, settings, now);
+  assert.equal(fallback.status, 'idle');
+  assert.equal(fallback.remainingMs, durationFor('shortBreak', settings));
+  assert.equal(completionTime(fallback, now), null);
 });

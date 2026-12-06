@@ -47,9 +47,6 @@ jobs:
       - name: Verify release tag matches package version
         if: startsWith(github.ref, 'refs/tags/')
         run: node -e "const expected = 'v' + require('./package.json').version; if (process.env.GITHUB_REF_NAME !== expected) throw new Error('Expected tag ' + expected + ', got ' + process.env.GITHUB_REF_NAME)"
-      - name: Generate macOS application icon
-        if: runner.os == 'macOS'
-        run: bash tools/create-macos-icon.sh
       - name: Build for Windows
         if: runner.os == 'Windows'
         run: |

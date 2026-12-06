@@ -26,7 +26,7 @@ The sign-in option is enabled only in the installed, packaged Windows app. When 
 
 ## Settings or timer state reset
 
-Settings live in Electron's per-user application-data directory (`%APPDATA%\focus-tracker` or the Electron-resolved equivalent). Avoid deleting that folder. If its JSON file is malformed, the app starts safely with defaults. An installer upgrade normally leaves this data intact.
+Focus Tracker stores settings, the timer, statistics, and history in `state.json` in Electron’s per-user application-data directory (`%APPDATA%\focus-tracker` or the Electron-resolved equivalent). If the app reports unreadable data, look for a `.corrupt-*.bak` file in that directory. The backup contains the original data. An installer upgrade normally keeps the app-data directory.
 
 ## Build fails with a missing Windows packaging tool
 

@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { DEFAULT_SETTINGS } = require('./timer');
 const { sanitizeSessionHistory } = require('./session-history');
 
@@ -28,14 +29,20 @@ function sanitizeActivity(input) {
   return Object.fromEntries(entries);
 }
 
+function numericSetting(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Number(value);
+  return Number.NaN;
+}
+
 function sanitizeSettings(input = {}) {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   const settings = { ...DEFAULT_SETTINGS, soundAlertFile: null };
   for (const key of MINUTE_KEYS) {
-    const value = Number(source[key]);
+    const value = numericSetting(source[key]);
     if (Number.isFinite(value)) settings[key] = Math.min(120, Math.max(1, Math.round(value)));
   }
-  const sessionsUntilLongBreak = Number(source.sessionsUntilLongBreak);
+  const sessionsUntilLongBreak = numericSetting(source.sessionsUntilLongBreak);
   if (Number.isFinite(sessionsUntilLongBreak)) {
     settings.sessionsUntilLongBreak = Math.min(
       SESSIONS_UNTIL_LONG_BREAK_MAX,
@@ -51,68 +58,80 @@ function sanitizeSettings(input = {}) {
   return settings;
 }
 
+function writeJsonAtomically(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(data)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx', flush: true });
+    fs.renameSync(temporaryPath, filePath);
+  } finally {
+    fs.rmSync(temporaryPath, { force: true });
+  }
+}
+
+function backUpCorruptFile(filePath, recoveredFiles) {
+  const backupPath = `${filePath}.corrupt-${randomUUID()}.bak`;
+  fs.copyFileSync(filePath, backupPath, fs.constants.COPYFILE_EXCL);
+  recoveredFiles.push(path.basename(backupPath));
+}
+
+function readJson(filePath, parse, fallback, recoveredFiles) {
+  try {
+    return parse(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
+    backUpCorruptFile(filePath, recoveredFiles);
+    return fallback;
+  }
+}
+
+function stateFields(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Invalid app state');
+  return {
+    settings: sanitizeSettings(data.settings),
+    timer: data.timer && typeof data.timer === 'object' && !Array.isArray(data.timer) ? data.timer : null,
+    activity: sanitizeActivity(data.activity),
+  };
+}
+
 function createStore(directory) {
-  const filePath = path.join(directory, 'settings.json');
-  const historyFilePath = path.join(directory, 'session-history.json');
+  const filePath = path.join(directory, 'state.json');
+  const legacySettingsPath = path.join(directory, 'settings.json');
+  const legacyHistoryPath = path.join(directory, 'session-history.json');
 
   function load() {
-    try {
-      const contents = fs.readFileSync(filePath, 'utf8');
-      if (contents.length > 2_000_000) throw new Error('Settings file is too large');
-      const data = JSON.parse(contents);
-      return {
-        settings: sanitizeSettings(data.settings),
-        timer: data.timer && typeof data.timer === 'object' && !Array.isArray(data.timer) ? data.timer : null,
-        activity: sanitizeActivity(data.activity),
-      };
-    } catch {
-      return { settings: sanitizeSettings(), timer: null, activity: {} };
-    }
+    const recoveredFiles = [];
+    const current = readJson(filePath, (data) => {
+      const fields = stateFields(data);
+      let history;
+      try {
+        history = sanitizeSessionHistory(data.history);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        backUpCorruptFile(filePath, recoveredFiles);
+        history = [];
+      }
+      return { ...fields, history };
+    }, null, recoveredFiles);
+    if (current) return { ...current, recoveredFiles };
+
+    const defaults = stateFields({});
+    if (recoveredFiles.length) return { ...defaults, history: [], recoveredFiles };
+    const legacy = readJson(legacySettingsPath, stateFields, defaults, recoveredFiles);
+    const history = readJson(legacyHistoryPath, sanitizeSessionHistory, [], recoveredFiles);
+    return { ...legacy, history, recoveredFiles };
   }
 
   function save(data) {
-    fs.mkdirSync(directory, { recursive: true });
-    const payload = {
-      settings: sanitizeSettings(data?.settings),
-      timer: data?.timer && typeof data.timer === 'object' && !Array.isArray(data.timer) ? data.timer : null,
-      activity: sanitizeActivity(data?.activity),
-    };
-    const temporaryPath = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-    try {
-      fs.renameSync(temporaryPath, filePath);
-    } catch (error) {
-      try { fs.unlinkSync(temporaryPath); } catch {}
-      throw error;
-    }
+    writeJsonAtomically(filePath, { settings: data.settings, timer: data.timer, activity: data.activity, history: data.history });
   }
 
-  function loadSessionHistory() {
-    let contents;
-    try {
-      contents = fs.readFileSync(historyFilePath, 'utf8');
-    } catch (error) {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    }
-    return sanitizeSessionHistory(JSON.parse(contents));
+  function removeLegacyHistory() {
+    fs.rmSync(legacyHistoryPath, { force: true });
   }
 
-  function saveSessionHistory(history) {
-    const records = sanitizeSessionHistory(history);
-    fs.mkdirSync(directory, { recursive: true });
-    const temporaryPath = `${historyFilePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(records, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-    try {
-      fs.renameSync(temporaryPath, historyFilePath);
-    } catch (error) {
-      try { fs.unlinkSync(temporaryPath); } catch {}
-      throw error;
-    }
-    return records;
-  }
-
-  return { directory, filePath, historyFilePath, load, save, loadSessionHistory, saveSessionHistory };
+  return { filePath, load, save, removeLegacyHistory };
 }
 
 module.exports = { createStore, sanitizeSettings, sanitizeActivity };

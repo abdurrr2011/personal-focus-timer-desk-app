@@ -11,9 +11,9 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="#" aria-label="Focus Tracker">
-        <img src="../assets/electron-logo.svg" alt="" draggable="false">
-      </a>
+      <div class="brand">
+        <img src="../assets/focus-mark.png" alt="Focus Tracker" draggable="false">
+      </div>
       <nav class="side-nav" aria-label="Main navigation">
         <button class="nav-item active" type="button" data-view="timer" aria-label="Timer" aria-pressed="true" title="Timer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 1.5M9 2h6M12 5V2"></path></svg>
@@ -28,7 +28,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"></path></svg>
         </button>
       </nav>
-      <div class="sidebar-footer">v1.0</div>
     </aside>
 
     <main class="main-area">
@@ -39,11 +38,12 @@
           <button class="micro-button" type="button" data-action="micro" title="Switch to Micro Mode"><span aria-hidden="true">━</span> Micro Mode</button>
           <span class="titlebar-divider"></span>
           <button class="window-button" type="button" data-action="minimize" title="Minimize" aria-label="Minimize window">—</button>
-          <button class="window-button close-button" type="button" data-action="close" title="Hide to tray" aria-label="Hide to system tray">×</button>
+          <button class="window-button close-button" type="button" data-action="close" title="Close window" aria-label="Close window">×</button>
         </div>
       </header>
 
       <div class="workspace-scroll">
+        <p class="recovery-notice" id="recovery-notice" role="status" hidden>Some saved data could not be read. A backup is available in the Focus Tracker data folder.</p>
         <section class="view-panel timer-view" id="view-timer" aria-labelledby="timer-heading">
           <div class="view-heading">
             <h1 class="visually-hidden" id="timer-heading">Timer</h1>
@@ -96,7 +96,7 @@
           <div class="data-page-heading">
             <div class="page-heading">
               <p class="eyebrow">YOUR COMPLETED SESSIONS</p>
-              <h1 id="history-heading">History</h1>
+              <h1 id="history-heading" tabindex="-1">History</h1>
               <p class="page-description">A local record of your finished focus and break sessions.</p>
             </div>
             <div class="page-actions">
@@ -104,7 +104,12 @@
               <button class="quiet-action destructive-action" type="button" data-action="clear-history" hidden>Clear History</button>
             </div>
           </div>
-          <div class="history-list" id="history-list" aria-live="polite"></div>
+          <div class="history-list" id="history-list"></div>
+          <nav class="history-pagination" id="history-pagination" aria-label="History pages" hidden>
+            <button class="quiet-action" type="button" data-action="history-newer">Newer</button>
+            <span id="history-page" role="status"></span>
+            <button class="quiet-action" type="button" data-action="history-older">Older</button>
+          </nav>
           <p class="history-note">History is stored on this device and begins with sessions completed after this feature was added.</p>
         </section>
 
@@ -129,7 +134,7 @@
             <label class="setting-toggle"><span><strong>Sound alert</strong><small>Play a sound when a session ends</small></span><input type="checkbox" name="soundAlerts"><i class="toggle-track"></i></label>
             <div class="sound-picker-row"><div><strong>Completion sound</strong><span id="sound-file-label">Built-in MP3</span></div><div class="sound-actions"><button class="secondary-button" id="preview-sound" type="button" data-action="preview-sound">Preview</button><button class="secondary-button" type="button" data-action="choose-sound">Choose file</button><button class="secondary-button" type="button" data-action="reset-sound">Use default</button></div></div>
             <label class="setting-toggle" id="launch-setting"><span><strong>Start with Windows</strong><small>Available in the installed app.</small></span><input type="checkbox" name="launchAtLogin"><i class="toggle-track"></i></label>
-            <button class="save-button" type="button" data-action="save-settings">Apply &amp; Save Settings</button>
+            <button class="save-button" type="submit" data-action="save-settings">Apply &amp; Save Settings</button>
           </form>
         </section>
       </div>
@@ -138,7 +143,7 @@
 
   <section class="micro-hud" aria-label="Mini timer">
     <button class="micro-expand" type="button" data-action="expand" title="Return to dashboard" aria-label="Return to dashboard">⤢</button>
-    <img class="micro-mark" src="../assets/electron-logo.svg" alt="" draggable="false">
+    <img class="micro-mark" src="../assets/focus-mark.png" alt="" draggable="false">
     <span class="micro-mode" id="micro-mode">FOCUS</span>
     <strong class="micro-time" id="micro-time">25:00</strong>
     <div class="micro-progress" aria-hidden="true"><span id="micro-progress-fill"></span></div>

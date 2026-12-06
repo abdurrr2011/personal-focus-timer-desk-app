@@ -1,7 +1,6 @@
 <div align="center">
-  <a href="https://www.electronjs.org/"><img src="assets/electron-logo.svg" alt="Electron logo" width="96" height="96"></a>
+  <img src="assets/focus-mark.png" alt="" width="96" height="96">
   <h1>Focus Tracker</h1>
-  <p><strong>A little more focus. A lot more flow.</strong></p>
   <p>A minimal desktop Pomodoro timer, with sessions, breaks, and your preferences kept on your device.</p>
 </div>
 
@@ -57,7 +56,7 @@ Requirements: Windows, macOS, or Linux; Node.js 22.12 or newer; npm 11 or newer;
 
 ```powershell
 git clone https://github.com/abdurrr2011/personal-focus-timer-desk-app.git
-cd focus-tracker
+cd personal-focus-timer-desk-app
 npm ci
 npm start
 ```
@@ -94,17 +93,17 @@ Build output goes to `release/`. Electron Builder packages the app. The cross-pl
 - **Reset:** the reset button or `R`.
 - **Stop:** the square button resets the active session; it does not count as completed.
 - **Change mode:** select Focus, Short Break, or Long Break, or press `1`, `2`, or `3` while the app window is focused. Selecting a mode resets the timer to that mode's configured length. Number shortcuts are ignored while typing in a field.
-- **Navigation:** use the sidebar to switch between Timer, Statistics, and Settings.
+- **Navigation:** use the sidebar to switch between Timer, Statistics, History, and Settings.
 - **Micro Mode:** choose **Micro Mode** for a slim 320 × 52 timer strip with start/pause and mode controls; it can shrink to 208 × 38. Expand returns to the dashboard without interrupting the timer.
 - **Statistics:** completed focus sessions update daily activity, the weekly chart, and streaks. Only finished focus sessions count; resetting or stopping early does not. Use **Export CSV** to save the summary metrics and daily totals.
-- **History:** completed focus and break sessions are kept locally in `session-history.json`, newest first. All records are retained unless you choose **Clear History** and confirm; clearing does not affect Statistics. Use **Export CSV** to save the session records.
+- **History** lists completed focus and break sessions, newest first. Use **Older** and **Newer** to browse earlier pages. **Export CSV** includes all session records. **Clear History** removes those records after confirmation. Your focus totals and streak are available in Statistics.
 - **Always on top:** enabled by default; turn it off in Settings.
-- **Close button:** hides the window to the system tray so an active timer is not lost. Use the tray menu's **Quit Focus Tracker** to exit.
+- **Close button** hides the window when a tray icon or macOS Dock is available. Use **Quit Focus Tracker** in the tray menu to exit. Reopening the app restores a running or paused timer.
 - **Start with Windows:** available in the installed Windows app only.
 
-Session lengths can be configured from 1 to 120 minutes. Changing a duration resets the current session to the new configured length. Choose 2–8 focus sessions before a long break in Settings; changing this interval starts a fresh cycle without changing your lifetime completed-session count.
+Session lengths can be configured from 1 to 120 minutes. Changing the active mode’s duration resets that session to its new length. Choose 2–8 focus sessions before a long break in Settings; changing this interval starts a fresh cycle without changing your lifetime completed-session count.
 
-The bundled MP3 in `assets/` is the default completion alert. Enable **Sound alert** in **Settings** to hear it when a session ends; use **Preview** to listen at any time. To use a different sound, select **Choose file** and choose a WAV, MP3, OGG, or M4A file smaller than 10 MB. The custom sound is copied into the app's local user-data folder. Select **Use default** to restore the bundled MP3.
+The bundled MP3 in `assets/` is the default completion alert. Enable **Sound alert** in **Settings** to hear it when a session ends; use **Preview** to listen at any time. To use a different sound, select **Choose file** and choose a WAV, MP3, OGG, or M4A file up to 10 MB. The custom sound is copied into the app's local user-data folder. Select **Use default** to restore the bundled MP3.
 
 ## Architecture
 
@@ -112,7 +111,7 @@ The bundled MP3 in `assets/` is the default completion alert. Enable **Sound ale
 - **Renderer:** a local HTML/CSS/JavaScript dashboard with no external runtime dependencies.
 - **Preload bridge:** narrow, validated IPC surface; renderer has no Node.js access.
 - **Timer:** a deadline timestamp rather than decrementing tick counters, so missed UI frames cannot add time to the session.
-- **Persistence:** atomic JSON files in Electron's per-user app-data folder for settings, daily focus aggregates, and the complete session history.
+- **Persistence** stores settings, timer state, daily focus totals, and history together in `state.json` in Electron’s per-user app-data folder. On first launch after an upgrade, the app imports data from the earlier `settings.json` and `session-history.json` files. Unreadable JSON is backed up as a `.corrupt-*.bak` file in the same folder.
 
 Electron was chosen over a Rust-based wrapper because this Windows environment has Node/npm available but no Rust toolchain. Electron provides the required native desktop features directly and avoids making users install a runtime. The UI itself has no framework dependency.
 
@@ -123,7 +122,7 @@ src/                 Electron main process, preload bridge, timer, storage
                      and statistics/session-history/CSV-export helpers
 renderer/            Dashboard UI and styles
 assets/              Original Focus Tracker icon assets
- test/                Node built-in test suite
+test/                Node built-in test suite
 tools/               Icon and release-manifest utilities
 .github/workflows/   Windows CI and cross-platform release pipeline
  README.md

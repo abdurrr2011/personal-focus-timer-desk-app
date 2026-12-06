@@ -7,13 +7,17 @@ const VIEW_TITLES = { timer: 'Timer', statistics: 'Statistics', history: 'Histor
 const state = {
   timer: null,
   settings: null,
-  statistics: null,
-  sessionHistory: [],
+  statistics: {},
+  historyPage: 0,
+  renderedStatisticsRevision: null,
+  recoveryNoticeShown: false,
   historyRequestId: 0,
   toastTimeout: null,
   currentView: 'timer',
   previewAudio: null,
 };
+const historyDateFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const historyTimeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -75,14 +79,13 @@ function historyDateLabel(date, today, yesterday) {
   const key = localDateKey(date);
   if (key === today) return 'Today';
   if (key === yesterday) return 'Yesterday';
-  return new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date);
+  return historyDateFormat.format(date);
 }
 
 function renderSessionHistory(records = []) {
   const container = $('#history-list');
-  const sortedRecords = [...records].sort((left, right) => right.completedAt.localeCompare(left.completedAt));
-  $('[data-action="clear-history"]').hidden = sortedRecords.length === 0;
-  if (sortedRecords.length === 0) {
+  $('[data-action="clear-history"]').hidden = records.length === 0;
+  if (records.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'history-empty';
     empty.textContent = 'No completed sessions yet. Your history will appear here.';
@@ -95,7 +98,7 @@ function renderSessionHistory(records = []) {
   const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const yesterday = localDateKey(yesterdayDate);
   const groups = new Map();
-  for (const record of sortedRecords) {
+  for (const record of records) {
     const date = new Date(record.completedAt);
     const key = localDateKey(date);
     if (!groups.has(key)) groups.set(key, { date, records: [] });
@@ -123,7 +126,7 @@ function renderSessionHistory(records = []) {
       const mode = document.createElement('strong');
       mode.textContent = MODE_INFO[record.mode].label;
       const time = document.createElement('span');
-      time.textContent = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(record.completedAt));
+      time.textContent = historyTimeFormat.format(new Date(record.completedAt));
       details.append(mode, time);
       const duration = document.createElement('span');
       duration.className = 'history-duration';
@@ -137,14 +140,23 @@ function renderSessionHistory(records = []) {
   container.replaceChildren(...sections);
 }
 
-async function refreshSessionHistory() {
+async function refreshSessionHistory(page = state.historyPage, scrollToTop = false) {
   const requestId = ++state.historyRequestId;
   try {
-    const history = await window.focusTracker.getSessionHistory();
-    if (requestId !== state.historyRequestId) return;
-    state.sessionHistory = history;
-    if (state.currentView === 'history') renderSessionHistory(history);
+    const result = await window.focusTracker.getSessionHistory(page);
+    if (requestId !== state.historyRequestId || state.currentView !== 'history') return;
+    state.historyPage = result.page;
+    renderSessionHistory(result.records);
+    $('#history-pagination').hidden = result.pageCount < 2;
+    $('#history-page').textContent = `Page ${result.page + 1} of ${result.pageCount}`;
+    $('[data-action="history-newer"]').disabled = result.page === 0;
+    $('[data-action="history-older"]').disabled = result.page + 1 >= result.pageCount;
+    if (scrollToTop) {
+      $('.workspace-scroll').scrollTop = 0;
+      $('#history-heading').focus();
+    }
   } catch (error) {
+    if (requestId !== state.historyRequestId) return;
     console.error('Could not load session history:', error);
     showToast('Could not load session history.');
   }
@@ -156,10 +168,8 @@ async function clearSessionHistory() {
   try {
     const cleared = await window.focusTracker.clearSessionHistory();
     if (!cleared) return;
-    state.historyRequestId += 1;
-    state.sessionHistory = [];
-    renderSessionHistory([]);
-    showToast('Session history cleared. Statistics are unchanged.');
+    await refreshSessionHistory(0);
+    showToast('Session history cleared.');
   } catch (error) {
     console.error('Could not clear session history:', error);
     showToast('Could not clear session history.');
@@ -169,18 +179,32 @@ async function clearSessionHistory() {
 }
 
 async function exportData(kind) {
+  const button = $(`[data-action="export-${kind}"]`);
+  button.disabled = true;
   try {
     const fileName = await window.focusTracker.exportData(kind);
     if (fileName) showToast(`${kind === 'history' ? 'History' : 'Statistics'} exported: ${fileName}`);
   } catch (error) {
     console.error(`Could not export ${kind}:`, error);
     showToast(`Could not export ${kind}.`);
+  } finally {
+    button.disabled = false;
   }
 }
 
 function render(snapshot) {
   if (!snapshot?.timer || !snapshot?.settings) return;
   document.body.classList.toggle('micro', snapshot.runtime?.windowMode === 'micro');
+  if (typeof snapshot.runtime?.hidesOnClose === 'boolean') {
+    const closeLabel = snapshot.runtime.hidesOnClose ? 'Hide window' : 'Close Focus Tracker';
+    const closeButton = $('[data-action="close"]');
+    closeButton.title = closeLabel;
+    closeButton.setAttribute('aria-label', closeLabel);
+  }
+  if (snapshot.runtime?.recoveredFiles?.length && !state.recoveryNoticeShown) {
+    state.recoveryNoticeShown = true;
+    $('#recovery-notice').hidden = false;
+  }
   const previousSoundUrl = state.settings?.soundAlertUrl;
   state.timer = snapshot.timer;
   state.settings = snapshot.settings;
@@ -223,14 +247,19 @@ function render(snapshot) {
   $('#pixel-progress').setAttribute('aria-valuenow', String(percentage));
   $('#progress-fill').style.width = `${progress}%`;
   $('#play-symbol').textContent = isRunning ? 'Ⅱ' : '▶';
-  $('#toggle-label').textContent = isRunning ? 'Pause' : timer.status === 'paused' ? 'Resume' : timer.mode === 'focus' ? 'Start Focus' : 'Start Break';
+  const actionLabel = isRunning ? 'Pause' : timer.status === 'paused' ? 'Resume' : timer.mode === 'focus' ? 'Start Focus' : 'Start Break';
+  $('#toggle-label').textContent = actionLabel;
+  $('.micro-toggle').setAttribute('aria-label', actionLabel);
   $$('[data-mode]').forEach((button) => {
     const selected = button.dataset.mode === timer.mode;
     button.classList.toggle('active', selected);
     button.setAttribute('aria-pressed', String(selected));
   });
-  state.statistics = snapshot.statistics;
-  if (state.currentView === 'statistics') renderStatistics(state.statistics);
+  if (snapshot.statistics && snapshot.statisticsRevision !== state.renderedStatisticsRevision) {
+    state.statistics = snapshot.statistics;
+    state.renderedStatisticsRevision = snapshot.statisticsRevision;
+    if (state.currentView === 'statistics') renderStatistics(state.statistics);
+  }
 }
 
 function showToast(message) {
@@ -243,7 +272,9 @@ function showToast(message) {
 
 function selectView(view) {
   if (!Object.hasOwn(VIEW_TITLES, view)) return;
+  if (state.currentView === view) return;
   state.currentView = view;
+  $('.workspace-scroll').scrollTop = 0;
   for (const [name, title] of Object.entries(VIEW_TITLES)) {
     const panel = $(`#view-${name}`);
     panel.hidden = name !== view;
@@ -254,7 +285,7 @@ function selectView(view) {
   }
   if (view === 'settings') populateSettings();
   if (view === 'statistics') renderStatistics(state.statistics);
-  if (view === 'history') refreshSessionHistory();
+  if (view === 'history') refreshSessionHistory(0);
 }
 
 function populateSettings() {
@@ -270,11 +301,13 @@ function populateSettings() {
 
 async function saveSettings() {
   const form = $('#preferences-form');
-  if (!form.reportValidity()) return;
+  const button = form.querySelector('button[type="submit"]');
+  if (button.disabled || !form.reportValidity()) return;
   const values = {};
-  for (const input of form.querySelectorAll('input[name]')) {
-    values[input.name] = input.type === 'checkbox' ? input.checked : Number.parseInt(input.value, 10);
+  for (const input of form.querySelectorAll('input[name]:enabled')) {
+    values[input.name] = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
   }
+  button.disabled = true;
   try {
     const snapshot = await window.focusTracker.saveSettings(values);
     render(snapshot);
@@ -283,6 +316,8 @@ async function saveSettings() {
   } catch (error) {
     console.error('Could not save settings:', error);
     showToast('Could not save settings.');
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -298,17 +333,13 @@ async function command(action, value) {
   }
 }
 
-async function toggleTimer() {
-  if (!state.timer) return;
-  if (state.timer.status === 'running') return command('pause');
-  if (state.timer.status === 'paused') return command('resume');
-  return command('start');
-}
-
 async function doWindowAction(action) {
   try {
-    const result = await window.focusTracker.windowAction(action);
-    if (result) document.body.classList.toggle('micro', action === 'micro');
+    const snapshot = await window.focusTracker.windowAction(action);
+    if (snapshot) {
+      render(snapshot);
+      $(action === 'micro' ? '[data-action="expand"]' : '[data-action="micro"]').focus();
+    }
   } catch (error) {
     console.error(`Window action "${action}" failed:`, error);
     showToast('Window action unavailable.');
@@ -376,6 +407,10 @@ function playCompletionSound(snapshot) {
 }
 
 function bindInteractions() {
+  $('#preferences-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveSettings();
+  });
   document.addEventListener('click', (event) => {
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) {
@@ -390,10 +425,9 @@ function bindInteractions() {
     const actionButton = event.target.closest('[data-action]');
     if (!actionButton) return;
     const actions = {
-      'toggle-timer': toggleTimer,
+      'toggle-timer': () => command('toggle'),
       reset: () => command('reset'),
       stop: async () => { if (await command('reset')) showToast('Session stopped and reset.'); },
-      'save-settings': saveSettings,
       'choose-sound': chooseAlertSound,
       'preview-sound': previewAlertSound,
       expand: () => doWindowAction('expand'),
@@ -401,18 +435,23 @@ function bindInteractions() {
       'cycle-mode': cycleMode,
       'reset-sound': resetAlertSound,
       'clear-history': clearSessionHistory,
+      'history-newer': () => refreshSessionHistory(state.historyPage - 1, true),
+      'history-older': () => refreshSessionHistory(state.historyPage + 1, true),
       'export-history': () => exportData('history'),
       'export-statistics': () => exportData('statistics'),
       minimize: () => doWindowAction('minimize'),
-      close: () => doWindowAction('hide'),
+      close: () => doWindowAction('close'),
     };
     actions[actionButton.dataset.action]?.();
   });
 
   document.addEventListener('keydown', (event) => {
-    const isTyping = event.target.matches('input, textarea, select, [contenteditable="true"]');
-    if (isTyping || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-    if (event.code === 'Space') { event.preventDefault(); toggleTimer(); }
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (event.code === 'Space' && !event.target.closest('button, a')) {
+      event.preventDefault();
+      command('toggle');
+    }
     if (event.key.toLowerCase() === 'r') command('reset');
     const mode = { '1': 'focus', '2': 'shortBreak', '3': 'longBreak' }[event.key];
     if (mode) {
@@ -430,9 +469,7 @@ function bindInteractions() {
     const completedLabel = completedMode === 'longBreak' ? 'Long break' : completedMode === 'shortBreak' ? 'Short break' : 'Focus';
     showToast(`${completedLabel} complete.`);
   });
-  window.focusTracker.onHistoryError(() => {
-    showToast('Session completed, but its history could not be saved.');
-  });
+  window.focusTracker.onError(showToast);
 }
 
 async function initialize() {

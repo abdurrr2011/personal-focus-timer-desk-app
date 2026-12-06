@@ -29,7 +29,14 @@
 - **Security boundary:** sandboxed, context-isolated renderer; Node integration disabled; restrictive Content Security Policy; IPC limited to explicit timer/settings/window operations.
 - **Packaging:** Electron Builder targets Windows NSIS x64, macOS universal DMG/ZIP, and Linux x64 AppImage/DEB.
 
-## Verification record
+## Reliability update verification
+
+- All 46 Node tests and the syntax checks pass with Node.js 24 and npm 11.
+- The Linux Electron smoke test covers keyboard navigation, timer controls, settings, history, and Micro Mode at its minimum size.
+- A separate Electron run verified import of legacy data, completion at the stored deadline with a visible alert, recovery from damaged history, and one history record after a second launch.
+- The Linux x64 AppImage and DEB were rebuilt with Electron 45.6.1. Both passed the smoke test after extraction in the test environment.
+
+## Previous verification record
 
 - **Environment inspected:** Windows 11 (build 26200), Node.js 24.18.1, npm 11.16.0, Git 2.53.0; no Rust toolchain or Python `pip` in the selected Python environment.
 - **Automated tests:** 43 Node built-in tests pass, covering timer state, session history, CSV exports, release checksums, signing disclosures, persistence, settings, and platform-specific UI behavior.

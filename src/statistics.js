@@ -1,3 +1,5 @@
+const weekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'short' });
+
 function dateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -35,7 +37,7 @@ function buildStatistics(activity = {}, now = new Date()) {
     const key = dateKey(date);
     return {
       date: key,
-      label: new Intl.DateTimeFormat('en', { weekday: 'short' }).format(date),
+      label: weekdayFormat.format(date),
       focusMinutes: activity[key]?.focusMinutes || 0,
       isToday: key === todayKey,
     };

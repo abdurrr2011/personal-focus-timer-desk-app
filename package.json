@@ -2,6 +2,7 @@
   "name": "focus-tracker",
   "version": "1.0.0",
   "private": true,
+  "desktopName": "focus-tracker.desktop",
   "description": "A minimal cross-platform Pomodoro timer.",
   "homepage": "https://github.com/abdurrr2011/personal-focus-timer-desk-app",
   "author": "Abdurakhman",
@@ -15,18 +16,21 @@
     "start": "electron .",
     "test": "node --test",
     "smoke": "node tools/smoke-electron.cjs",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/timer.js && node --check src/store.js && node --check src/statistics.js && node --check src/session-history.js && node --check src/csv-export.js && node --check tools/release-artifacts.cjs && node --check renderer/app.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/timer.js && node --check src/store.js && node --check src/statistics.js && node --check src/session-history.js && node --check src/csv-export.js && node --check tools/release-artifacts.cjs && node --check renderer/app.js && node --check tools/smoke-electron.cjs",
     "dist": "npm run check && npm test && electron-builder",
     "dist:win": "npm run check && npm test && electron-builder --win nsis",
     "dist:mac": "npm run check && npm test && electron-builder --mac dmg zip --universal",
-    "dist:linux": "npm run check && npm test && electron-builder --linux AppImage deb"
+    "dist:linux": "npm run check && npm test && electron-builder --linux AppImage deb",
+    "predist": "node -e \"if (process.platform === 'darwin') require('node:child_process').execFileSync('bash', ['tools/create-macos-icon.sh'], {stdio:'inherit'})\"",
+    "predist:mac": "bash tools/create-macos-icon.sh"
   },
   "devDependencies": {
-    "electron": "^45.1.0",
+    "electron": "45.6.1",
     "electron-builder": "^26.0.12"
   },
   "overrides": {
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.10",
+    "tar": "^8.1.3"
   },
   "build": {
     "appId": "com.focus-tracker.desktop",
@@ -69,6 +73,7 @@
       "artifactName": "Focus-Tracker-${version}-${os}-${arch}.${ext}"
     },
     "linux": {
+      "syncDesktopName": true,
       "icon": "assets/focus-mark.png",
       "category": "Utility",
       "maintainer": "Abdurakhman <abdurrr2011@users.noreply.github.com>",
@@ -91,8 +96,5 @@
       "createStartMenuShortcut": true
     },
     "publish": null
-  },
-  "allowScripts": {
-    "electron@45.1.0": true
   }
 }

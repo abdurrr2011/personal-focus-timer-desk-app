@@ -21,7 +21,7 @@ button, input { font: inherit; }
 button { color: inherit; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #61a5ff; outline-offset: 3px; }
 button:disabled { opacity: .48; cursor: not-allowed; }
-.app-shell { display: grid; grid-template-columns: 84px minmax(0, 1fr); width: 100%; height: 100%; min-height: 640px; overflow: hidden; border: 1px solid rgba(235, 231, 255, .13); border-radius: 22px; background: linear-gradient(145deg, #1a1938, #15152f 70%); box-shadow: 0 18px 70px rgba(0, 0, 0, .35); }
+.app-shell { display: grid; grid-template-columns: 84px minmax(0, 1fr); width: 100%; height: 100%; overflow: hidden; border: 1px solid rgba(235, 231, 255, .13); border-radius: 22px; background: linear-gradient(145deg, #1a1938, #15152f 70%); box-shadow: 0 18px 70px rgba(0, 0, 0, .35); }
 .sidebar { display: flex; flex-direction: column; align-items: center; padding: 22px 0 17px; background: rgba(13, 13, 24, .7); border-right: 1px solid var(--line-soft); }
 .brand { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 15px; background: linear-gradient(145deg, #4f80ff, #3858d8); box-shadow: 0 8px 22px rgba(39, 93, 240, .28); }
 .brand img { width: 24px; height: 24px; object-fit: contain; }
@@ -31,7 +31,6 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .nav-item:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
 .nav-item:active { transform: scale(.95); }
 .nav-item.active { border-color: rgba(255, 255, 255, .17); background: rgba(255, 255, 255, .14); color: #fff; box-shadow: inset 0 1px rgba(255, 255, 255, .04); }
-.sidebar-footer { color: #64637a; font-size: 9px; font-weight: 650; letter-spacing: .5px; writing-mode: vertical-rl; transform: rotate(180deg); }
 .main-area { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
 .titlebar { display: flex; min-height: 58px; align-items: center; justify-content: space-between; padding: 0 25px; border-bottom: 1px solid var(--line-soft); -webkit-app-region: drag; }
 .breadcrumbs { display: flex; align-items: center; gap: 10px; color: var(--subtle); font-size: 10px; font-weight: 650; letter-spacing: .75px; }
@@ -54,7 +53,7 @@ body.break-mode #timer-status-dot, body.long-break-mode #timer-status-dot { back
 .close-button:hover { border-color: rgba(255, 84, 84, .25); background: rgba(255, 84, 84, .12); color: #ff9a9a; }
 .workspace-scroll { min-height: 0; flex: 1; overflow: auto; padding: 30px 38px; scrollbar-color: #494768 transparent; scrollbar-width: thin; }
 .view-panel { width: min(100%, 800px); margin: 0 auto; animation: view-enter .22s ease-out both; }
-.view-panel[hidden] { display: none; }
+[hidden] { display: none !important; }
 @keyframes view-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .view-heading { display: flex; min-height: 65px; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
 .timer-view .view-heading { min-height: 0; justify-content: flex-end; margin-bottom: 15px; }
@@ -78,10 +77,9 @@ h1 { margin: 0; color: var(--text); font-size: 24px; font-weight: 650; letter-sp
 .control-secondary, .control-stop { width: 52px; border-radius: 50%; background: rgba(255, 255, 255, .09); color: #c3c2d0; font-size: 19px; }
 .control-secondary:hover, .control-stop:hover { background: rgba(255, 255, 255, .16); color: white; }
 .control-secondary:active, .control-stop:active, .control-primary:active { transform: scale(.96); }
-.control-primary { border-color: var(--blue); border-radius: 99px; background: var(--blue); color: white; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 122, 255, .2); }
-.control-primary:hover { background: #1687ff; box-shadow: 0 8px 28px rgba(0, 122, 255, .32); }
-body.break-mode .control-primary { border-color: var(--accent); background: var(--accent); }
-body.long-break-mode .control-primary { border-color: var(--accent); background: var(--accent); }
+.control-primary { border-color: var(--blue); border-radius: 99px; background: #0866cf; color: white; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 122, 255, .2); }
+.control-primary:hover { background: #0759b6; box-shadow: 0 8px 28px rgba(0, 122, 255, .32); }
+body.break-mode .control-primary, body.long-break-mode .control-primary { border-color: var(--accent); background: var(--accent); color: #171225; }
 .play-symbol { font-size: 13px; }
 .data-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .page-heading { margin: 8px 0 24px; }
@@ -127,6 +125,8 @@ body.long-break-mode .control-primary { border-color: var(--accent); background:
 .history-details strong { overflow: hidden; color: #ecebf4; font-size: 12px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .history-details span, .history-duration { color: #9290a7; font-size: 11px; font-variant-numeric: tabular-nums; }
 .history-duration { color: #d3d1df; }
+.history-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 12px; }
+.recovery-notice { margin: 0 0 18px; padding: 12px 15px; border: 1px solid #99754b; border-radius: 12px; background: #322638; color: #ffe2ae; font-size: 13px; }
 .history-note { margin: 15px 0 0; color: #77758d; font-size: 11px; line-height: 1.5; }
 .settings-view { padding-bottom: 26px; }
 .settings-section-title { display: flex; align-items: center; justify-content: space-between; margin: 23px 0 10px; }
@@ -173,6 +173,13 @@ body.micro .micro-hud { display: flex; width: 100%; height: 100%; min-height: 0;
 .micro-progress span { display: block; width: 100%; height: 0; border-radius: inherit; background: var(--accent); transition: height .3s ease; }
 .micro-toggle { font-size: 11px; }
 .micro-mode-switch { font-size: 16px; }
+body.micro .toast { right: 4px; bottom: 4px; left: 4px; max-width: none; padding: 4px 7px; font-size: 11px; }
+@media (max-width: 265px) {
+  body.micro .micro-hud { gap: 5px; padding: 0 6px; }
+  .micro-mark { display: none; }
+  .micro-mode { min-width: 0; flex: 1; }
+  .micro-progress { flex: 0 0 4px; }
+}
 @media (max-width: 760px) {
   .app-shell { grid-template-columns: 62px minmax(0, 1fr); border-radius: 15px; }
   .workspace-scroll { padding: 22px 18px; }

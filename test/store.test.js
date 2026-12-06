@@ -8,7 +8,7 @@ const { createSessionRecord } = require('../src/session-history');
 
 function withStore(run) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-tracker-'));
-  try { run(createStore(directory)); } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  try { run(createStore(directory), directory); } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }
 
 test('a missing settings file loads usable defaults', () => {
@@ -22,10 +22,10 @@ test('a missing settings file loads usable defaults', () => {
 });
 
 test('daily focus activity survives a store reload', () => {
-  withStore((store) => {
+  withStore((store, directory) => {
     const activity = { '2026-10-31': { completedSessions: 3, focusMinutes: 75 } };
-    store.save({ settings: {}, activity });
-    assert.deepEqual(createStore(store.directory).load().activity, activity);
+    store.save({ ...store.load(), activity });
+    assert.deepEqual(createStore(directory).load().activity, activity);
   });
 });
 
@@ -40,70 +40,101 @@ test('malformed daily activity is ignored and valid totals are sanitized', () =>
   });
 });
 
-test('completed-session history is stored separately and survives reloads', () => {
-  withStore((store) => {
-    const history = [
-      createSessionRecord('shortBreak', new Date('2026-10-31T12:05:00.000Z'), 5 * 60_000),
-      createSessionRecord('focus', new Date('2026-10-31T12:00:00.000Z'), 25 * 60_000),
-    ];
-    store.save({ settings: {}, activity: { '2026-10-31': { completedSessions: 1, focusMinutes: 25 } } });
-    store.saveSessionHistory(history);
-    const loaded = createStore(store.directory);
-    assert.notEqual(store.historyFilePath, store.filePath);
-    assert.deepEqual(loaded.loadSessionHistory(), history);
-    assert.deepEqual(loaded.load().activity, { '2026-10-31': { completedSessions: 1, focusMinutes: 25 } });
+test('legacy settings, statistics, and history migrate together on save', () => {
+  withStore((store, directory) => {
+    const timer = { mode: 'focus', status: 'paused', remainingMs: 42_000 };
+    const activity = { '2026-10-31': { completedSessions: 1, focusMinutes: 25 } };
+    const history = [createSessionRecord('focus', new Date('2026-10-31T12:00:00.000Z'), 25 * 60_000)];
+    fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({ settings: { focusMinutes: 40 }, timer, activity }));
+    fs.writeFileSync(path.join(directory, 'session-history.json'), JSON.stringify(history));
+
+    const loaded = store.load();
+    assert.equal(loaded.settings.focusMinutes, 40);
+    assert.deepEqual(loaded.timer, timer);
+    assert.deepEqual(loaded.activity, activity);
+    assert.deepEqual(loaded.history, history);
+    store.save(loaded);
+
+    assert.deepEqual(createStore(directory).load(), loaded);
+    assert.equal(fs.existsSync(path.join(directory, 'settings.json')), true);
+    assert.equal(fs.existsSync(path.join(directory, 'session-history.json')), true);
   });
 });
 
-test('clearing session history persists an empty list without changing statistics', () => {
-  withStore((store) => {
+test('clearing migrated history removes the legacy history copy and preserves statistics', () => {
+  withStore((store, directory) => {
     const activity = { '2026-10-31': { completedSessions: 2, focusMinutes: 50 } };
-    store.save({ settings: {}, activity });
-    store.saveSessionHistory([
+    fs.writeFileSync(path.join(directory, 'session-history.json'), JSON.stringify([
       createSessionRecord('focus', new Date('2026-10-31T12:00:00.000Z'), 25 * 60_000),
-    ]);
+    ]));
+    assert.equal(store.load().history.length, 1);
+    store.save(store.load());
+    store.removeLegacyHistory();
+    store.save({ ...store.load(), activity, history: [] });
+    assert.equal(fs.existsSync(path.join(directory, 'session-history.json')), false);
 
-    store.saveSessionHistory([]);
-    const reloaded = createStore(store.directory);
-    assert.deepEqual(reloaded.loadSessionHistory(), []);
-    assert.deepEqual(reloaded.load().activity, activity);
+    const loaded = createStore(directory).load();
+    assert.deepEqual(loaded.history, []);
+    assert.deepEqual(loaded.activity, activity);
   });
 });
 
-test('a missing session-history file starts with an empty history', () => {
-  withStore((store) => {
-    assert.deepEqual(store.loadSessionHistory(), []);
+test('a missing history starts with an empty history', () => {
+  withStore((store) => assert.deepEqual(store.load().history, []));
+});
+
+test('corrupt legacy history is backed up while usable settings and statistics are restored', () => {
+  withStore((store, directory) => {
+    const activity = { '2026-10-31': { completedSessions: 1, focusMinutes: 40 } };
+    fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({ settings: { focusMinutes: 40 }, activity }));
+    fs.writeFileSync(path.join(directory, 'session-history.json'), '{invalid json');
+    const loaded = store.load();
+    assert.deepEqual(loaded.history, []);
+    assert.equal(loaded.settings.focusMinutes, 40);
+    assert.deepEqual(loaded.activity, activity);
+    assert.equal(loaded.recoveredFiles.length, 1);
+    assert.equal(fs.readFileSync(path.join(directory, loaded.recoveredFiles[0]), 'utf8'), '{invalid json');
   });
 });
 
-test('corrupt session-history data is reported instead of silently discarded', () => {
-  withStore((store) => {
-    fs.writeFileSync(store.historyFilePath, '{invalid json');
-    assert.throws(() => store.loadSessionHistory(), SyntaxError);
-  });
-});
-
-test('session history retains more than 500 records', () => {
+test('session history retains more than 500 records in newest-first order', () => {
   withStore((store) => {
     const history = Array.from({ length: 600 }, (_unused, index) => (
       createSessionRecord('focus', new Date(Date.UTC(2026, 9, 31, 12, index)), 25 * 60_000)
     ));
-    store.saveSessionHistory(history);
-    assert.equal(store.loadSessionHistory().length, 600);
+    store.save({ ...store.load(), history });
+    assert.deepEqual(store.load().history, history.toReversed());
   });
 });
 
-test('an empty session-history file is reported as corrupt', () => {
-  withStore((store) => {
-    fs.writeFileSync(store.historyFilePath, '');
-    assert.throws(() => store.loadSessionHistory(), SyntaxError);
+test('invalid history in a state file is backed up without discarding the timer', () => {
+  withStore((store, directory) => {
+    const timer = { mode: 'focus', status: 'paused', remainingMs: 42_000 };
+    const contents = JSON.stringify({ settings: { focusMinutes: 40 }, timer, history: null });
+    fs.writeFileSync(store.filePath, contents);
+    const loaded = store.load();
+    assert.deepEqual(loaded.history, []);
+    assert.deepEqual(loaded.timer, timer);
+    assert.equal(loaded.recoveredFiles.length, 1);
+    assert.equal(fs.readFileSync(path.join(directory, loaded.recoveredFiles[0]), 'utf8'), contents);
+  });
+});
+
+test('an interrupted atomic save leaves the previous state intact', (t) => {
+  withStore((store, directory) => {
+    const baseline = store.load();
+    store.save(baseline);
+    t.mock.method(fs, 'renameSync', () => { throw new Error('simulated interrupted save'); });
+    assert.throws(() => store.save({ ...baseline, settings: { focusMinutes: 50 } }), /simulated interrupted save/);
+    assert.deepEqual(store.load(), baseline);
+    assert.deepEqual(fs.readdirSync(directory), ['state.json']);
   });
 });
 
 test('settings and timer state survive a store reload', () => {
-  withStore((store) => {
-    store.save({ settings: { focusMinutes: 40, notifications: false }, timer: { mode: 'focus', status: 'paused', remainingMs: 42_000 } });
-    const loaded = createStore(store.directory).load();
+  withStore((store, directory) => {
+    store.save({ ...store.load(), settings: { focusMinutes: 40, notifications: false }, timer: { mode: 'focus', status: 'paused', remainingMs: 42_000 } });
+    const loaded = createStore(directory).load();
     assert.equal(loaded.settings.focusMinutes, 40);
     assert.equal(loaded.settings.notifications, false);
     assert.equal(loaded.settings.shortBreakMinutes, 5);
@@ -115,12 +146,14 @@ test('malformed settings are clamped and unknown keys are ignored', () => {
   const settings = sanitizeSettings({
     focusMinutes: 0,
     longBreakMinutes: 900,
+    shortBreakMinutes: null,
     alwaysOnTop: 'yes',
     soundAlertFile: 'C:\\private\\sound.wav',
     surprise: true,
   });
   assert.equal(settings.focusMinutes, 1);
   assert.equal(settings.longBreakMinutes, 120);
+  assert.equal(settings.shortBreakMinutes, 5);
   assert.equal(settings.alwaysOnTop, true);
   assert.equal(settings.soundAlertFile, null);
   assert.equal('surprise' in settings, false);
@@ -134,16 +167,18 @@ test('long-break interval defaults and clamps to two through eight sessions', ()
 });
 
 test('a selected alert sound filename survives a store reload', () => {
-  withStore((store) => {
+  withStore((store, directory) => {
     const soundAlertFile = 'alert-12345678-1234-1234-1234-123456789abc.wav';
-    store.save({ settings: { soundAlerts: true, soundAlertFile } });
-    assert.equal(createStore(store.directory).load().settings.soundAlertFile, soundAlertFile);
+    store.save({ ...store.load(), settings: { soundAlerts: true, soundAlertFile } });
+    assert.equal(createStore(directory).load().settings.soundAlertFile, soundAlertFile);
   });
 });
 
 test('corrupt saved data safely falls back to defaults', () => {
   withStore((store) => {
     fs.writeFileSync(store.filePath, '{not valid json');
-    assert.equal(store.load().settings.focusMinutes, 25);
+    const loaded = store.load();
+    assert.equal(loaded.settings.focusMinutes, 25);
+    assert.equal(loaded.recoveredFiles.length, 1);
   });
 });

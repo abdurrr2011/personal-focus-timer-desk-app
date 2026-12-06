@@ -75,6 +75,15 @@ async function main() {
     assert.equal(await evaluate('document.querySelector("#sound-file-label").textContent'), 'Built-in MP3');
     console.log('PASS initial focus state and default always-on-top setting');
 
+    await evaluate(`document.querySelector('[data-view="settings"]').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Space', key: ' ', text: ' ' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Space', key: ' ' });
+    await pause(180);
+    assert.equal(await evaluate('document.querySelector("#view-settings").hidden'), false);
+    assert.equal((await getSnapshot()).timer.status, 'idle');
+    await click('[data-view="timer"]');
+    console.log('PASS Space activates the focused navigation button without starting the timer');
+
     for (const [key, mode] of [['2', 'shortBreak'], ['3', 'longBreak'], ['1', 'focus']]) {
       await evaluate(`(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true })))()`);
       await pause(180);
@@ -169,7 +178,7 @@ async function main() {
     assert.equal(await evaluate('document.querySelector("#stat-completed").textContent'), '0');
     assert.equal(await evaluate('Boolean(document.querySelector(\'[data-action="export-statistics"]\'))'), true);
     await click('[data-view="history"]');
-    assert.deepEqual(await evaluate('window.focusTracker.getSessionHistory()'), []);
+    assert.deepEqual(await evaluate('window.focusTracker.getSessionHistory()'), { records: [], page: 0, pageCount: 1 });
     assert.match(await evaluate('document.querySelector("#history-list").textContent'), /No completed sessions yet/);
     assert.equal(await evaluate('document.querySelector(\'[data-action="clear-history"]\').hidden'), true);
     assert.equal(await evaluate('Boolean(document.querySelector(\'[data-action="export-history"]\'))'), true);
@@ -193,11 +202,29 @@ async function main() {
 
     await click('[data-action="toggle-timer"]');
     assert.equal((await getSnapshot()).timer.status, 'running');
+    const deadline = (await getSnapshot()).timer.deadlineAt;
+    await click('[data-view="settings"]');
+    await evaluate(`document.querySelector('[name="shortBreakMinutes"]').value = '6'`);
+    await click('[data-action="save-settings"]');
+    assert.equal((await getSnapshot()).timer.deadlineAt, deadline);
+    assert.equal((await getSnapshot()).settings.shortBreakMinutes, 6);
+    await evaluate(`document.querySelector('[name="shortBreakMinutes"]').value = '5'`);
+    await click('[data-action="save-settings"]');
+    await click('[data-view="timer"]');
     await click('[data-action="micro"]');
     assert.equal(await evaluate('document.body.classList.contains("micro")'), true);
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".micro-hud")).webkitAppRegion'), 'drag');
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".micro-toggle")).webkitAppRegion'), 'no-drag');
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".micro-mode-switch")).webkitAppRegion'), 'no-drag');
+    await send('Emulation.setDeviceMetricsOverride', { width: 208, height: 38, deviceScaleFactor: 1, mobile: false });
+    try {
+      assert.equal(await evaluate(`[...document.querySelectorAll('.micro-hud button')].every((button) => {
+        const bounds = button.getBoundingClientRect();
+        return bounds.width > 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+      })`), true);
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
     snapshot = await getSnapshot();
     assert.equal(snapshot.timer.status, 'running');
     await click('[data-action="expand"]');

@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('focusTracker', Object.freeze({
   getSnapshot: () => ipcRenderer.invoke('state:get'),
-  getSessionHistory: () => ipcRenderer.invoke('history:get'),
+  getSessionHistory: (page = 0) => ipcRenderer.invoke('history:get', page),
   clearSessionHistory: () => ipcRenderer.invoke('history:clear'),
   exportData: (kind) => ipcRenderer.invoke('data:export', kind),
   command: (action, value) => ipcRenderer.invoke('timer:command', { action, value }),
@@ -20,9 +20,9 @@ contextBridge.exposeInMainWorld('focusTracker', Object.freeze({
     ipcRenderer.on('timer:complete', listener);
     return () => ipcRenderer.removeListener('timer:complete', listener);
   },
-  onHistoryError: (callback) => {
-    const listener = () => callback();
-    ipcRenderer.on('history:error', listener);
-    return () => ipcRenderer.removeListener('history:error', listener);
+  onError: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on('state:error', listener);
+    return () => ipcRenderer.removeListener('state:error', listener);
   },
 }));

@@ -40,6 +40,7 @@ let microMode = false;
 let dashboardBounds;
 let dashboardWasMaximized = false;
 let pendingCompletion = null;
+let rendererReady = false;
 let runningSeconds;
 let retryCompletionAt = 0;
 let statisticsCache;
@@ -93,7 +94,7 @@ function publish(completedMode = null) {
   const current = snapshot();
   runningSeconds = Math.ceil(current.timer.remainingMs / 1000);
   if (completedMode) {
-    if (!mainWindow || mainWindow.webContents.isLoadingMainFrame()) pendingCompletion = completedMode;
+    if (!rendererReady) pendingCompletion = completedMode;
     else send('timer:complete', { ...current, completedMode });
   } else {
     send('timer:tick', current);
@@ -248,7 +249,9 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.webContents.on('did-start-loading', () => { rendererReady = false; });
   mainWindow.webContents.on('did-finish-load', () => {
+    rendererReady = true;
     const completedMode = pendingCompletion;
     pendingCompletion = null;
     publish(completedMode);
@@ -259,8 +262,12 @@ function createWindow() {
       mainWindow.hide();
     }
   });
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => {
+    rendererReady = false;
+    mainWindow = null;
+  });
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    rendererReady = false;
     console.error('Focus Tracker renderer exited:', details.reason);
   });
   mainWindow.loadFile(RENDERER).catch((error) => {

@@ -33,7 +33,7 @@
 
 - All 46 Node tests and the syntax checks pass with Node.js 24 and npm 11.
 - The Linux Electron smoke test covers keyboard navigation, timer controls, settings, history, and Micro Mode at its minimum size.
-- A separate Electron run verified import of legacy data, completion at the stored deadline, recovery from damaged history, and one history record after a second launch.
+- A separate Electron run verified import of legacy data, completion at the stored deadline with a visible alert, recovery from damaged history, and one history record after a second launch.
 - The Linux x64 AppImage and DEB were rebuilt with Electron 45.6.1. Both passed the smoke test after extraction in the test environment.
 
 ## Previous verification record
